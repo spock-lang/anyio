@@ -129,6 +129,19 @@ class MemoryObjectReceiveStream(ObjectReceiveStream[T_co], Generic[T_co]):
 
             try:
                 await receive_event.wait()
+            except BaseException:
+                if hasattr(receiver, "item"):
+                    while self._state.waiting_receivers:
+                        next_event, next_receiver = (
+                            self._state.waiting_receivers.popitem(last=False)
+                        )
+                        if not next_receiver.task_info.has_pending_cancellation():
+                            next_receiver.item = receiver.item
+                            next_event.set()
+                            break
+                    else:
+                        self._state.buffer.appendleft(receiver.item)
+                raise
             finally:
                 self._state.waiting_receivers.pop(receive_event, None)
                 if self._waiters is not None:
